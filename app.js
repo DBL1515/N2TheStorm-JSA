@@ -124,6 +124,10 @@ function setupEventListeners() {
   });
 
   document.getElementById('saveMaintBtn').onclick = saveMaintenance;
+  document.getElementById('sendJsaPdfBtn').onclick = sendJsaPdf;
+  document.getElementById('sendLotoPdfBtn').onclick = sendLotoPdf;
+  document.getElementById('sendJourneyPdfBtn').onclick = sendJourneyPdf;
+  document.getElementById('sendMaintBtn').onclick = sendMaintenancePdf;
   ['maintTech', 'maintUnit', 'maintSite'].forEach(id => {
     const el = document.getElementById(id);
     if (el) el.addEventListener('input', () => el.classList.remove('required-missing'));
@@ -598,6 +602,7 @@ function renderList() {
   const jsas = getAllJsas();
   const lotos = JSON.parse(localStorage.getItem(LOTO_KEY) || '[]');
   const journeys = JSON.parse(localStorage.getItem(JOURNEY_KEY) || '[]');
+  const maints = JSON.parse(localStorage.getItem(MAINT_KEY) || '[]');
 
   let html = '';
 
@@ -630,6 +635,16 @@ function renderList() {
       <div class="jsa-card" onclick="loadJourney('${r.id}')">
         <strong>${escapeHtml(r.driver||'Untitled')} → ${escapeHtml(r.dest||'')}</strong><br>
         <span class="meta">${new Date(r.savedAt).toLocaleDateString()}</span>
+      </div>
+    `).join('');
+  }
+
+  if (maints.length) {
+    html += '<h3 style="margin:1rem 0 0.5rem; font-size:1rem;">Maintenance Records</h3>';
+    html += maints.map(r => `
+      <div class="jsa-card" onclick="loadMaintenance('${r.id}')">
+        <strong>${escapeHtml(r.unit || 'No Unit')} — ${escapeHtml(r.tech || '')}</strong><br>
+        <span class="meta">${r.site || r.customer || ''} • ${new Date(r.savedAt).toLocaleDateString()}</span>
       </div>
     `).join('');
   }
@@ -1668,15 +1683,180 @@ function saveMaintenance() {
     const idx = all.findIndex(r => r.id === rec.id);
     if (idx >= 0) all[idx] = rec; else all.unshift(rec);
     localStorage.setItem(MAINT_KEY, JSON.stringify(all));
-    currentMaintId = null;
-    clearMaintenanceForm();
+    currentMaintId = rec.id;
     renderMaintList();
     checkUpcomingServices();
-    alert('Maintenance record saved.');
+    alert('Maintenance record saved. You can continue editing or use Send Form.');
   } catch (err) {
     console.error(err);
     alert('Could not save: ' + (err.message || 'Unknown error. Try removing photos if storage is full.'));
   }
+}
+
+function generateAndSendPdf(title, lines, filename) {
+  if (typeof window.jspdf === 'undefined') {
+    alert('PDF library is still loading. Please try again in a moment.');
+    return;
+  }
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  const margin = 15;
+  let y = 20;
+  doc.setFontSize(16);
+  doc.text(title, margin, y);
+  y += 10;
+  doc.setFontSize(10);
+  lines.forEach(line => {
+    if (y > 270) { doc.addPage(); y = 20; }
+    const wrapped = doc.splitTextToSize(line || ' ', 180);
+    doc.text(wrapped, margin, y);
+    y += wrapped.length * 5 + 2;
+  });
+  doc.save(filename);
+  setTimeout(() => {
+    const subject = encodeURIComponent(title);
+    const body = encodeURIComponent(`Please see the attached PDF: ${filename}\n\n(The PDF was downloaded to your device. Attach it to this email before sending.)`);
+    window.location.href = `mailto:Dave@n2thestorm.com?subject=${subject}&body=${body}`;
+  }, 500);
+}
+
+function sendJsaPdf() {
+  const data = {
+    jobName: document.getElementById('jobName').value,
+    location: document.getElementById('location').value,
+    jobDate: document.getElementById('jobDate').value,
+    preparedBy: document.getElementById('preparedBy').value,
+    supervisor: document.getElementById('supervisor').value,
+    notes: document.getElementById('notes').value
+  };
+  const lines = [
+    `Job: ${data.jobName || '—'}`,
+    `Location: ${data.location || '—'}`,
+    `Date: ${data.jobDate || '—'}`,
+    `Prepared By: ${data.preparedBy || '—'}`,
+    `Supervisor: ${data.supervisor || '—'}`,
+    '',
+    'Participants:',
+    ...(participants || []).map(p => `- ${p.name || ''} (${p.role || ''})`),
+    '',
+    'Notes:',
+    data.notes || '(none)'
+  ];
+  generateAndSendPdf(`JSA — ${data.jobName || 'Report'}`, lines, `JSA_${(data.jobName || 'report').replace(/\s+/g, '_')}.pdf`);
+}
+
+function sendLotoPdf() {
+  const lines = [
+    `Equipment: ${document.getElementById('lotoEquipment').value || '—'}`,
+    `Applied: ${document.getElementById('lotoApplied').value || '—'}`,
+    `Removed: ${document.getElementById('lotoRemoved').value || '—'}`,
+    `Serials: ${document.getElementById('lotoSerials').value || '—'}`,
+    `Handover: ${document.getElementById('lotoHandover').value || '—'}`
+  ];
+  generateAndSendPdf('LOTO Record', lines, 'LOTO_Record.pdf');
+}
+
+function sendJourneyPdf() {
+  const lines = [
+    `Driver: ${document.getElementById('journeyDriver').value || '—'}`,
+    `Vehicle: ${document.getElementById('journeyVehicle').value || '—'}`,
+    `From: ${document.getElementById('journeyDepart').value || '—'}`,
+    `To: ${document.getElementById('journeyDest').value || '—'}`,
+    `Route: ${document.getElementById('journeyRoute').value || '—'}`,
+    `Departure: ${document.getElementById('journeyDepartTime').value || '—'}`,
+    `Arrival: ${document.getElementById('journeyEta').value || '—'}`
+  ];
+  generateAndSendPdf('Journey Plan', lines, 'Journey_Plan.pdf');
+}
+
+function sendMaintenancePdf() {
+  if (!currentMaintId) {
+    saveMaintenance();
+    if (!currentMaintId) return;
+  }
+  const all = JSON.parse(localStorage.getItem(MAINT_KEY) || '[]');
+  const r = all.find(x => x.id === currentMaintId);
+  if (!r) { alert('Save the record first.'); return; }
+  const lines = [
+    `Technician: ${r.tech || ''}`,
+    `Unit #: ${r.unit || ''}`,
+    `Serial #: ${r.serial || ''}`,
+    `Plate #: ${r.plate || ''}`,
+    `Site: ${r.site || ''}`,
+    `Customer: ${r.customer || ''}`,
+    `Rep: ${r.rep || ''}`,
+    `Dispatched by: ${r.dispatchedBy || ''}`,
+    '',
+    `Work Type: ${[r.fullService && 'Full Service', r.repair && 'Repair', r.chargeBack && 'Charge Back'].filter(Boolean).join(', ') || '—'}`,
+    `Hours: ${r.hours || '—'} / Next: ${r.nextHours || '—'}`,
+    `Operable at Arrival: ${r.operable || '—'}`,
+    `Operable after Repair: ${r.operableAfter || '—'}`,
+    '',
+    'Work Performed:',
+    r.notes || '(none)',
+    '',
+    `Status: ${r.status || '—'}`,
+    `Saved: ${new Date(r.savedAt).toLocaleString()}`
+  ];
+  generateAndSendPdf(`Maintenance — ${r.unit || 'Report'}`, lines, `Maintenance_${(r.unit || 'report').replace(/\s+/g, '_')}.pdf`);
+}
+
+function sendMaintenanceForm() {
+  // Save first if needed, then email
+  if (!currentMaintId) {
+    saveMaintenance();
+    if (!currentMaintId) return;
+  }
+  const all = JSON.parse(localStorage.getItem(MAINT_KEY) || '[]');
+  const r = all.find(x => x.id === currentMaintId);
+  if (!r) { alert('Save the record first.'); return; }
+
+  const subject = `Maintenance Report — ${r.unit || 'Unit'} — ${r.customer || r.site || ''}`;
+  const body = [
+    'N2TheStorm Maintenance Report',
+    '',
+    `Technician: ${r.tech || ''}`,
+    `Unit #: ${r.unit || ''}`,
+    `Serial #: ${r.serial || ''}`,
+    `Plate #: ${r.plate || ''}`,
+    `Site: ${r.site || ''}`,
+    `GPS: ${r.gps || ''}`,
+    `Customer: ${r.customer || ''}`,
+    `Rep: ${r.rep || ''}`,
+    `Dispatched by: ${r.dispatchedBy || ''}`,
+    '',
+    `Work Type: ${[r.fullService && 'Full Service', r.repair && 'Repair', r.chargeBack && 'Charge Back'].filter(Boolean).join(', ') || '—'}`,
+    `Scheduled Maintenance: ${r.scheduled || '—'}`,
+    `Hours at Service: ${r.hours || '—'}`,
+    `Next Service Hours: ${r.nextHours || '—'}`,
+    '',
+    `Dispatch Time: ${r.dispatchTime || '—'}`,
+    `Left for Site: ${r.leftTime || '—'}`,
+    `Arrival: ${r.arrivalTime || '—'}`,
+    `Work Complete: ${r.completeTime || '—'}`,
+    '',
+    `Operable at Arrival: ${r.operable || '—'}`,
+    `Operable after Repair: ${r.operableAfter || '—'}`,
+    r.notOperableReason ? `Not Operable Reason: ${r.notOperableReason}` : '',
+    '',
+    `Customer notified at arrival: ${r.notifyArrival || '—'}`,
+    `Customer notified at departure: ${r.notifyDepart || '—'}`,
+    '',
+    `Status: ${r.status || '—'}`,
+    r.followUp ? `Follow-up: ${r.followUpNotes || 'Yes'}` : '',
+    '',
+    'Parts Used:',
+    (r.parts || []).map(p => `- ${p.name || ''} (#${p.partNum || ''}) x${p.qty || 1}`).join('\n') || '(none)',
+    '',
+    'Work Performed:',
+    r.notes || '(none)',
+    '',
+    r.chargeBackDetails ? `Charge Back Details:\n${r.chargeBackDetails}` : '',
+    '',
+    `Saved: ${new Date(r.savedAt).toLocaleString()}`
+  ].filter(Boolean).join('\n');
+
+  window.location.href = `mailto:Dave@n2thestorm.com?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
 function clearMaintenanceForm() {
@@ -1765,6 +1945,8 @@ function loadMaintenance(id) {
   checkNextService();
   updateMaintHistory();
   showView('maintenance');
+  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+  document.querySelector('[data-view="maintenance"]').classList.add('active');
   window.scrollTo(0, 0);
 }
 
