@@ -1881,73 +1881,111 @@ function renderMaintList() {
   if (!container) return;
   container.innerHTML = all.length
     ? '<h3>Saved Maintenance Records</h3><p class="small-note">Tap a record to open and edit it.</p>' + all.map(r => `
-        <div class="jsa-card" onclick="loadMaintenance('${r.id}')">
+        <div class="jsa-card" data-maint-id="${r.id}" style="cursor:pointer;">
           <strong>${escapeHtml(r.unit || 'No Unit')} — ${escapeHtml(r.tech || 'Unknown Tech')}</strong><br>
           <span class="meta">${r.customer || ''} • ${new Date(r.savedAt).toLocaleString()}</span>
         </div>
       `).join('')
     : '<p>No maintenance records yet.</p>';
+  container.querySelectorAll('[data-maint-id]').forEach(card => {
+    card.onclick = () => loadMaintenance(card.dataset.maintId);
+  });
 }
 
 function loadMaintenance(id) {
-  const all = JSON.parse(localStorage.getItem(MAINT_KEY) || '[]');
-  const r = all.find(x => x.id === id);
-  if (!r) return;
-  currentMaintId = id;
-  document.getElementById('maintTech').value = r.tech || '';
-  document.getElementById('maintUnit').value = r.unit || '';
-  document.getElementById('maintSerial').value = r.serial || '';
-  document.getElementById('maintPlate').value = r.plate || '';
-  document.getElementById('maintHours').value = r.hours || '';
-  document.getElementById('maintNextHours').value = r.nextHours || '';
-  document.getElementById('maintFullService').checked = !!r.fullService;
-  document.getElementById('maintRepair').checked = !!r.repair;
-  document.getElementById('maintChargeBack').checked = !!r.chargeBack;
-  document.getElementById('maintChargeBackDetails').value = r.chargeBackDetails || '';
-  document.getElementById('maintChargeBackFields').classList.toggle('hidden', !r.chargeBack);
-  if (r.scheduled) document.querySelector(`input[name="maintScheduled"][value="${r.scheduled}"]`).checked = true;
-  document.getElementById('maintSite').value = r.site || '';
-  document.getElementById('maintGps').value = r.gps || '';
-  document.getElementById('maintCustomer').value = r.customer || '';
-  document.getElementById('maintRep').value = r.rep || '';
-  document.getElementById('maintDispatchedBy').value = r.dispatchedBy || '';
-  document.getElementById('maintDispatchTime').value = r.dispatchTime || '';
-  document.getElementById('maintLeftTime').value = r.leftTime || '';
-  document.getElementById('maintArrivalTime').value = r.arrivalTime || '';
-  document.getElementById('maintCompleteTime').value = r.completeTime || '';
-  if (r.notifyArrival) document.querySelector(`input[name="maintNotifyArrival"][value="${r.notifyArrival}"]`).checked = true;
-  if (r.notifyDepart) document.querySelector(`input[name="maintNotifyDepart"][value="${r.notifyDepart}"]`).checked = true;
-  if (r.operable) {
-    document.querySelector(`input[name="maintOperable"][value="${r.operable}"]`).checked = true;
-    document.getElementById('maintNotOperableFields').classList.toggle('hidden', r.operable !== 'no');
+  try {
+    const all = JSON.parse(localStorage.getItem(MAINT_KEY) || '[]');
+    const r = all.find(x => x.id === id);
+    if (!r) { alert('Record not found.'); return; }
+    currentMaintId = id;
+
+    const setVal = (elId, val) => {
+      const el = document.getElementById(elId);
+      if (el) el.value = val || '';
+    };
+    const setCheck = (elId, val) => {
+      const el = document.getElementById(elId);
+      if (el) el.checked = !!val;
+    };
+
+    setVal('maintTech', r.tech);
+    setVal('maintUnit', r.unit);
+    setVal('maintSerial', r.serial);
+    setVal('maintPlate', r.plate);
+    setVal('maintHours', r.hours);
+    setVal('maintNextHours', r.nextHours);
+    setCheck('maintFullService', r.fullService);
+    setCheck('maintRepair', r.repair);
+    setCheck('maintChargeBack', r.chargeBack);
+    setVal('maintChargeBackDetails', r.chargeBackDetails);
+    document.getElementById('maintChargeBackFields')?.classList.toggle('hidden', !r.chargeBack);
+    if (r.scheduled) {
+      const radio = document.querySelector(`input[name="maintScheduled"][value="${r.scheduled}"]`);
+      if (radio) radio.checked = true;
+    }
+    setVal('maintSite', r.site);
+    setVal('maintGps', r.gps);
+    setVal('maintCustomer', r.customer);
+    setVal('maintRep', r.rep);
+    setVal('maintDispatchedBy', r.dispatchedBy);
+    setVal('maintDispatchTime', r.dispatchTime);
+    setVal('maintLeftTime', r.leftTime);
+    setVal('maintArrivalTime', r.arrivalTime);
+    setVal('maintCompleteTime', r.completeTime);
+    if (r.notifyArrival) {
+      const radio = document.querySelector(`input[name="maintNotifyArrival"][value="${r.notifyArrival}"]`);
+      if (radio) radio.checked = true;
+    }
+    if (r.notifyDepart) {
+      const radio = document.querySelector(`input[name="maintNotifyDepart"][value="${r.notifyDepart}"]`);
+      if (radio) radio.checked = true;
+    }
+    if (r.operable) {
+      const radio = document.querySelector(`input[name="maintOperable"][value="${r.operable}"]`);
+      if (radio) radio.checked = true;
+      document.getElementById('maintNotOperableFields')?.classList.toggle('hidden', r.operable !== 'no');
+    }
+    if (r.operableAfter) {
+      const radio = document.querySelector(`input[name="maintOperableAfter"][value="${r.operableAfter}"]`);
+      if (radio) radio.checked = true;
+    }
+    setVal('maintNotOperableReason', r.notOperableReason);
+    setVal('maintNotes', r.notes);
+    maintParts = r.parts || [];
+    renderMaintParts();
+    maintPhotos = r.photos || [];
+    renderMaintPhotos();
+    if (r.techSig) {
+      const canvas = document.getElementById('maintTechSig');
+      if (canvas) {
+        const img = new Image();
+        img.onload = () => canvas.getContext('2d').drawImage(img, 0, 0);
+        img.src = r.techSig;
+      }
+    }
+    if (r.custSig) {
+      const canvas = document.getElementById('maintCustSig');
+      if (canvas) {
+        const img = new Image();
+        img.onload = () => canvas.getContext('2d').drawImage(img, 0, 0);
+        img.src = r.custSig;
+      }
+    }
+    setVal('maintStatus', r.status || 'open');
+    setCheck('maintFollowUp', r.followUp);
+    setVal('maintFollowUpNotes', r.followUpNotes);
+    document.getElementById('maintFollowUpFields')?.classList.toggle('hidden', !r.followUp);
+    checkNextService();
+    updateMaintHistory();
+    showView('maintenance');
+    document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
+    const navBtn = document.querySelector('[data-view="maintenance"]');
+    if (navBtn) navBtn.classList.add('active');
+    window.scrollTo(0, 0);
+  } catch (err) {
+    console.error(err);
+    alert('Could not open record: ' + (err.message || 'Unknown error'));
   }
-  if (r.operableAfter) document.querySelector(`input[name="maintOperableAfter"][value="${r.operableAfter}"]`).checked = true;
-  document.getElementById('maintNotOperableReason').value = r.notOperableReason || '';
-  document.getElementById('maintNotes').value = r.notes || '';
-  maintParts = r.parts || [];
-  renderMaintParts();
-  maintPhotos = r.photos || [];
-  renderMaintPhotos();
-  if (r.techSig) {
-    const img = new Image();
-    img.onload = () => document.getElementById('maintTechSig').getContext('2d').drawImage(img, 0, 0);
-    img.src = r.techSig;
-  }
-  if (r.custSig) {
-    const img = new Image();
-    img.onload = () => document.getElementById('maintCustSig').getContext('2d').drawImage(img, 0, 0);
-    img.src = r.custSig;
-  }
-  document.getElementById('maintStatus').value = r.status || 'open';
-  document.getElementById('maintFollowUp').checked = !!r.followUp;
-  document.getElementById('maintFollowUpNotes').value = r.followUpNotes || '';
-  document.getElementById('maintFollowUpFields').classList.toggle('hidden', !r.followUp);
-  checkNextService();
-  updateMaintHistory();
-  showView('maintenance');
-  document.querySelectorAll('.nav-btn').forEach(b => b.classList.remove('active'));
-  document.querySelector('[data-view="maintenance"]').classList.add('active');
-  window.scrollTo(0, 0);
 }
 
 function forceUpdate() {
