@@ -986,22 +986,25 @@ function renderAssetTrackerLibrary() {
   if (!all.length) { container.innerHTML = '<p>No asset tracker equipment loaded.</p>'; return; }
   all.sort((a, b) => (a.unit || '').localeCompare(b.unit || ''));
   container.innerHTML = all.map((eq, i) => `
-    <div class="jsa-card" data-asset-idx="${i}" style="cursor:pointer;">
+    <div class="jsa-card" data-asset-unit="${escapeHtml(eq.unit)}" style="cursor:pointer;">
       <strong>${escapeHtml(eq.unit)}</strong> — ${escapeHtml(eq.make || '')} ${escapeHtml(eq.model || '')}<br>
       <span class="meta">VIN: ${escapeHtml(eq.vin || '—')} • Tracker: ${escapeHtml(eq.tracker || '—')}</span>
     </div>
   `).join('');
-  container.querySelectorAll('[data-asset-idx]').forEach(card => {
-    card.onclick = () => showAssetDetail(all[parseInt(card.dataset.assetIdx)].unit);
-  });
+  // Use event delegation so clicks always work
+  container.onclick = (e) => {
+    const card = e.target.closest('[data-asset-unit]');
+    if (card) showAssetDetail(card.dataset.assetUnit);
+  };
 }
 
 function showAssetDetail(unit) {
   const all = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
   const eq = all.find(e => e.unit === unit);
-  if (!eq) return;
+  if (!eq) { alert('Equipment not found: ' + unit); return; }
   const title = document.getElementById('modalTitle');
   const body = document.getElementById('modalBody');
+  if (!title || !body) { alert('Modal elements missing'); return; }
   title.textContent = eq.unit;
   body.innerHTML = `
     <p><strong>Make:</strong> ${escapeHtml(eq.make || '—')}</p>
@@ -1015,7 +1018,11 @@ function showAssetDetail(unit) {
     <div class="field"><label>License Plate #</label><input type="text" id="eqPlate" value="${escapeHtml(eq.plate || '')}"></div>
     <button type="button" class="btn primary" style="margin-top:0.75rem;" id="saveEqIdsBtn">Save IDs</button>
   `;
-  document.getElementById('equipmentModal').classList.remove('hidden');
+  const modal = document.getElementById('equipmentModal');
+  if (modal) {
+    modal.classList.remove('hidden');
+    modal.style.display = 'flex';
+  }
   document.getElementById('saveEqIdsBtn').onclick = () => {
     eq.unit = document.getElementById('eqUnit').value.trim();
     eq.vin = document.getElementById('eqSerial').value.trim();
@@ -1197,7 +1204,11 @@ function showEquipmentDetail(type, index) {
 }
 
 function closeEquipmentModal() {
-  document.getElementById('equipmentModal').classList.add('hidden');
+  const modal = document.getElementById('equipmentModal');
+  if (modal) {
+    modal.classList.add('hidden');
+    modal.style.display = '';
+  }
 }
 
 function openDirections() {
