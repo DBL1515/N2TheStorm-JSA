@@ -984,12 +984,16 @@ function renderAssetTrackerLibrary() {
   if (!container) return;
   const all = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
   if (!all.length) { container.innerHTML = '<p>No asset tracker equipment loaded.</p>'; return; }
-  container.innerHTML = all.map(eq => `
-    <div class="jsa-card" onclick="showAssetDetail('${escapeHtml(eq.unit)}')">
+  all.sort((a, b) => (a.unit || '').localeCompare(b.unit || ''));
+  container.innerHTML = all.map((eq, i) => `
+    <div class="jsa-card" data-asset-idx="${i}" style="cursor:pointer;">
       <strong>${escapeHtml(eq.unit)}</strong> — ${escapeHtml(eq.make || '')} ${escapeHtml(eq.model || '')}<br>
       <span class="meta">VIN: ${escapeHtml(eq.vin || '—')} • Tracker: ${escapeHtml(eq.tracker || '—')}</span>
     </div>
   `).join('');
+  container.querySelectorAll('[data-asset-idx]').forEach(card => {
+    card.onclick = () => showAssetDetail(all[parseInt(card.dataset.assetIdx)].unit);
+  });
 }
 
 function showAssetDetail(unit) {
@@ -1044,18 +1048,22 @@ function renderEquipmentLibrary() {
   ];
 
   document.getElementById('trailerLibrary').innerHTML = builtInTrailers.map((t, i) => `
-    <div class="jsa-card" onclick="showBuiltInDetail('trailer', ${i})">
+    <div class="jsa-card" data-type="trailer" data-idx="${i}" style="cursor:pointer;">
       <strong>${escapeHtml(t.name)}</strong><br>
       <span class="meta">Max ${t.maxWeight || '—'} lbs • ${t.maxLength || '—'} ft long</span>
     </div>
   `).join('');
 
   document.getElementById('loadItemLibrary').innerHTML = builtInItems.map((it, i) => `
-    <div class="jsa-card" onclick="showBuiltInDetail('item', ${i})">
+    <div class="jsa-card" data-type="item" data-idx="${i}" style="cursor:pointer;">
       <strong>${escapeHtml(it.name)}</strong><br>
       <span class="meta">${it.weight || '—'} lbs</span>
     </div>
   `).join('');
+
+  document.querySelectorAll('#trailerLibrary [data-type], #loadItemLibrary [data-type]').forEach(card => {
+    card.onclick = () => showBuiltInDetail(card.dataset.type, parseInt(card.dataset.idx));
+  });
 }
 
 function showBuiltInDetail(type, index) {
