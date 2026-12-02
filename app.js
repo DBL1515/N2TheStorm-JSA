@@ -54,6 +54,7 @@ let signaturePad = null;
 document.addEventListener('DOMContentLoaded', () => {
   setDefaultDates();
   seedDefaultEquipment();
+  seedAssetTracker();
   renderHazardCheckboxes();
   renderList();
   renderLotoList();
@@ -183,7 +184,7 @@ function showView(view) {
   if (view === 'loto') lotoView.classList.remove('hidden');
   if (view === 'journey') journeyView.classList.remove('hidden');
   if (view === 'feedback') feedbackView.classList.remove('hidden');
-  if (view === 'equipment') { equipmentView.classList.remove('hidden'); renderEquipmentLibrary(); renderBulkEdit(); }
+  if (view === 'equipment') { equipmentView.classList.remove('hidden'); renderEquipmentLibrary(); renderAssetTrackerLibrary(); renderBulkEdit(); }
   if (view === 'maintenance') { maintenanceView.classList.remove('hidden'); renderMaintList(); checkUpcomingServices(); }
   window.scrollTo(0, 0);
 }
@@ -966,6 +967,66 @@ function saveBulkIds() {
   renderMaintEquipmentSelect();
 }
 
+const ASSET_KEY = 'n2thestorm_asset_tracker';
+
+function seedAssetTracker() {
+  if (typeof ASSET_TRACKER_EQUIPMENT === 'undefined') return;
+  const existing = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  const existingUnits = new Set(existing.map(e => e.unit));
+  const toAdd = ASSET_TRACKER_EQUIPMENT.filter(e => !existingUnits.has(e.unit));
+  if (toAdd.length) {
+    localStorage.setItem(ASSET_KEY, JSON.stringify([...existing, ...toAdd]));
+  }
+}
+
+function renderAssetTrackerLibrary() {
+  const container = document.getElementById('assetTrackerLibrary');
+  if (!container) return;
+  const all = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  if (!all.length) { container.innerHTML = '<p>No asset tracker equipment loaded.</p>'; return; }
+  container.innerHTML = all.map(eq => `
+    <div class="jsa-card" onclick="showAssetDetail('${escapeHtml(eq.unit)}')">
+      <strong>${escapeHtml(eq.unit)}</strong> — ${escapeHtml(eq.make || '')} ${escapeHtml(eq.model || '')}<br>
+      <span class="meta">VIN: ${escapeHtml(eq.vin || '—')} • Tracker: ${escapeHtml(eq.tracker || '—')}</span>
+    </div>
+  `).join('');
+}
+
+function showAssetDetail(unit) {
+  const all = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  const eq = all.find(e => e.unit === unit);
+  if (!eq) return;
+  const title = document.getElementById('modalTitle');
+  const body = document.getElementById('modalBody');
+  title.textContent = eq.unit;
+  body.innerHTML = `
+    <p><strong>Make:</strong> ${escapeHtml(eq.make || '—')}</p>
+    <p><strong>Model:</strong> ${escapeHtml(eq.model || '—')}</p>
+    <p><strong>VIN / Serial:</strong> ${escapeHtml(eq.vin || '—')}</p>
+    <p><strong>Asset Tracker #:</strong> ${escapeHtml(eq.tracker || '—')}</p>
+    <hr style="margin:1rem 0; border:none; border-top:1px solid #e2e8f0;">
+    <h4>Identification Numbers</h4>
+    <div class="field"><label>Unit #</label><input type="text" id="eqUnit" value="${escapeHtml(eq.unit || '')}"></div>
+    <div class="field"><label>Serial / VIN</label><input type="text" id="eqSerial" value="${escapeHtml(eq.vin || '')}"></div>
+    <div class="field"><label>License Plate #</label><input type="text" id="eqPlate" value="${escapeHtml(eq.plate || '')}"></div>
+    <button type="button" class="btn primary" style="margin-top:0.75rem;" id="saveEqIdsBtn">Save IDs</button>
+  `;
+  document.getElementById('equipmentModal').classList.remove('hidden');
+  document.getElementById('saveEqIdsBtn').onclick = () => {
+    eq.unit = document.getElementById('eqUnit').value.trim();
+    eq.vin = document.getElementById('eqSerial').value.trim();
+    eq.plate = document.getElementById('eqPlate').value.trim();
+    const list = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+    const idx = list.findIndex(e => e.unit === unit);
+    if (idx >= 0) list[idx] = eq;
+    localStorage.setItem(ASSET_KEY, JSON.stringify(list));
+    alert('IDs saved.');
+    closeEquipmentModal();
+    renderAssetTrackerLibrary();
+    renderMaintEquipmentSelect();
+  };
+}
+
 function renderEquipmentLibrary() {
   // Always show built-in equipment directly so it appears even if localStorage is stale
   const builtInTrailers = [
@@ -1167,25 +1228,31 @@ function saveTrailerSpec() {
 function renderSavedLoadItems() {
   const select = document.getElementById('savedLoadItemSelect');
   if (!select) return;
-  const all = JSON.parse(localStorage.getItem('n2thestorm_load_items') || '[]');
-  select.innerHTML = '<option value="">— Select a saved load item —</option>' +
+  const items = JSON.parse(localStorage.getItem('n2thestorm_load_items') || '[]');
+  const assets = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  const all = [
+    ...items.map(it => ({ name: it.name, _src: 'item' })),
+    ...assets.map(a => ({ name: a.name || a.unit, _src: 'asset', unit: a.unit }))
+  ];
+  select.innerHTML = '<option value="">— Select a saved load item or equipment —</option>' +
     all.map((it, i) => `<option value="${i}">${escapeHtml(it.name)}</option>`).join('');
+  window._journeyLoadList = all;
 }
 
 function addSavedLoadItem() {
   const select = document.getElementById('savedLoadItemSelect');
   const idx = select.value;
   if (idx === '') return;
-  const all = JSON.parse(localStorage.getItem('n2thestorm_load_items') || '[]');
-  const item = all[idx];
+  const list = window._journeyLoadList || [];
+  const item = list[idx];
   if (!item) return;
   trailerItems.push({
     id: Date.now(),
-    name: item.name,
-    weight: parseFloat(item.weight) || 0,
-    length: parseFloat(item.length) || 0,
-    width: parseFloat(item.width) || 0,
-    height: parseFloat(item.height) || 0
+    name: item.name || item.unit || '',
+    weight: 0,
+    length: 0,
+    width: 0,
+    height: 0
   });
   renderTrailerItems();
   select.value = '';
@@ -1193,22 +1260,37 @@ function addSavedLoadItem() {
 
 function renderSavedTrailers() {
   const select = document.getElementById('savedTrailerSelect');
-  const all = JSON.parse(localStorage.getItem('n2thestorm_trailer_specs') || '[]');
-  select.innerHTML = '<option value="">— Select a saved trailer or enter new —</option>' +
-    all.map(t => `<option value="${escapeHtml(t.name)}">${escapeHtml(t.name)}</option>`).join('');
+  if (!select) return;
+  const trailers = JSON.parse(localStorage.getItem('n2thestorm_trailer_specs') || '[]');
+  const assets = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  const all = [
+    ...trailers.map(t => ({ name: t.name, _src: 'trailer' })),
+    ...assets.map(a => ({ name: a.name || a.unit, _src: 'asset', unit: a.unit }))
+  ];
+  select.innerHTML = '<option value="">— Select a saved trailer or equipment —</option>' +
+    all.map((t, i) => `<option value="${i}">${escapeHtml(t.name)}</option>`).join('');
+  window._journeyTrailerList = all;
 }
 
 function loadSavedTrailer() {
-  const name = document.getElementById('savedTrailerSelect').value;
-  if (!name) return;
-  const all = JSON.parse(localStorage.getItem('n2thestorm_trailer_specs') || '[]');
-  const t = all.find(x => x.name === name);
-  if (!t) return;
-  document.getElementById('trailerName').value = t.name;
-  document.getElementById('trailerMaxWeight').value = t.maxWeight || '';
-  document.getElementById('trailerMaxLength').value = t.maxLength || '';
-  document.getElementById('trailerMaxWidth').value = t.maxWidth || '';
-  document.getElementById('trailerMaxHeight').value = t.maxHeight || '';
+  const select = document.getElementById('savedTrailerSelect');
+  const idx = select.value;
+  if (idx === '') return;
+  const list = window._journeyTrailerList || [];
+  const item = list[idx];
+  if (!item) return;
+  if (item._src === 'asset') {
+    document.getElementById('trailerName').value = item.name || item.unit || '';
+  } else {
+    const all = JSON.parse(localStorage.getItem('n2thestorm_trailer_specs') || '[]');
+    const t = all.find(x => x.name === item.name);
+    if (!t) return;
+    document.getElementById('trailerName').value = t.name;
+    document.getElementById('trailerMaxWeight').value = t.maxWeight || '';
+    document.getElementById('trailerMaxLength').value = t.maxLength || '';
+    document.getElementById('trailerMaxWidth').value = t.maxWidth || '';
+    document.getElementById('trailerMaxHeight').value = t.maxHeight || '';
+  }
 }
 
 let currentJourneyId = null;
@@ -1597,9 +1679,14 @@ function renderMaintEquipmentSelect() {
   if (!select) return;
   const trailers = JSON.parse(localStorage.getItem('n2thestorm_trailer_specs') || '[]');
   const items = JSON.parse(localStorage.getItem('n2thestorm_load_items') || '[]');
-  const all = [...trailers, ...items];
+  const assets = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  const all = [
+    ...trailers.map(t => ({ ...t, _src: 'trailer' })),
+    ...items.map(i => ({ ...i, _src: 'item' })),
+    ...assets.map(a => ({ name: a.name || a.unit, unit: a.unit, serial: a.vin, plate: a.plate || '', _src: 'asset' }))
+  ];
   select.innerHTML = '<option value="">— Select equipment or enter manually —</option>' +
-    all.map((eq, i) => `<option value="${i}">${escapeHtml(eq.name)}</option>`).join('');
+    all.map((eq, i) => `<option value="${i}">${escapeHtml(eq.name || eq.unit)}</option>`).join('');
   window._maintEquipmentList = all;
 }
 
@@ -2007,3 +2094,217 @@ function registerServiceWorker() {
     navigator.serviceWorker.register('service-worker.js').catch(() => {});
   }
 }
+const ASSET_TRACKER_EQUIPMENT = [
+  { unit: "SV001", make: "Consolidated", model: "", vin: "XCE-101406 N4", tracker: "2300373600", name: "SV001 \u2014 Consolidated" },
+  { unit: "SV002", make: "Consolidated", model: "", vin: "XCE-101406 N4", tracker: "2300373876", name: "SV002 \u2014 Consolidated" },
+  { unit: "SV003", make: "Consolidated", model: "", vin: "XCE-101406 N4", tracker: "2300374563", name: "SV003 \u2014 Consolidated" },
+  { unit: "VFD401", make: "AID", model: "CCP5916-050", vin: "T06A126A0002PP", tracker: "2300373143", name: "VFD401 \u2014 AID CCP5916-050" },
+  { unit: "CS01", make: "", model: "Chem Skid", vin: "", tracker: "2300395165", name: "CS01 \u2014  Chem Skid" },
+  { unit: "VFD402", make: "AID", model: "CCP5916-050", vin: "T06A126A0009PP", tracker: "2300372864", name: "VFD402 \u2014 AID CCP5916-050" },
+  { unit: "CS002", make: "", model: "Chem Skid", vin: "", tracker: "2300394343", name: "CS002 \u2014  Chem Skid" },
+  { unit: "VFD403", make: "AID", model: "CCP5916-050", vin: "T06A126A0001PP", tracker: "2300374294", name: "VFD403 \u2014 AID CCP5916-050" },
+  { unit: "CS003", make: "", model: "Chem Skid", vin: "", tracker: "", name: "CS003 \u2014  Chem Skid" },
+  { unit: "VFD404", make: "AID", model: "CCP5916-050", vin: "T07A525A0003PP", tracker: "2300372986", name: "VFD404 \u2014 AID CCP5916-050" },
+  { unit: "CS004", make: "", model: "Chem Skid", vin: "", tracker: "", name: "CS004 \u2014  Chem Skid" },
+  { unit: "VFD405", make: "AID", model: "CCP5916-050", vin: "T22A260A0003UR", tracker: "2300372722", name: "VFD405 \u2014 AID CCP5916-050" },
+  { unit: "Trailer 1", make: "PJ Trailer", model: "Deckover", vin: "3CV1C2028R2663066", tracker: "2300395007", name: "Trailer 1 \u2014 PJ Trailer Deckover" },
+  { unit: "SS406", make: "BLS", model: "VMX-B-PLUS-96-CB-4", vin: "329809", tracker: "", name: "SS406 \u2014 BLS VMX-B-PLUS-96-CB-4" },
+  { unit: "Trailer 2", make: "", model: "", vin: "", tracker: "", name: "Trailer 2" },
+  { unit: "SS407", make: "BLS", model: "VMX-B-PLUS-96-CB-4", vin: "329810", tracker: "", name: "SS407 \u2014 BLS VMX-B-PLUS-96-CB-4" },
+  { unit: "Trailer 3", make: "", model: "", vin: "", tracker: "", name: "Trailer 3" },
+  { unit: "VFD601", make: "AID", model: "CCP5916-125", vin: "T1YA475A0005UR", tracker: "2300373674", name: "VFD601 \u2014 AID CCP5916-125" },
+  { unit: "DLT01", make: "Allmand", model: "25kW Diesel Light Tower", vin: "11-005514", tracker: "2300394047", name: "DLT01 \u2014 Allmand 25kW Diesel Light Tower" },
+  { unit: "VFD602", make: "AID", model: "CCP5916-125", vin: "T1ZA382A0001UR", tracker: "2300364959", name: "VFD602 \u2014 AID CCP5916-125" },
+  { unit: "DLT02", make: "", model: "", vin: "", tracker: "", name: "DLT02" },
+  { unit: "VFD603", make: "AID", model: "CCP5916-125", vin: "T1ZA382A0004UR", tracker: "2300356036", name: "VFD603 \u2014 AID CCP5916-125" },
+  { unit: "DLT03", make: "", model: "", vin: "", tracker: "", name: "DLT03" },
+  { unit: "VFD604", make: "AID", model: "CCP5916-125", vin: "T1YA475A0010UR", tracker: "2300373293", name: "VFD604 \u2014 AID CCP5916-125" },
+  { unit: "DLT04", make: "", model: "", vin: "", tracker: "", name: "DLT04" },
+  { unit: "VFD605", make: "AID", model: "CCP5916-125", vin: "T1ZA382A0008UR", tracker: "2300373456", name: "VFD605 \u2014 AID CCP5916-125" },
+  { unit: "Safety Trailer", make: "GSSE", model: "7x20 TA Combo", vin: "7NSBE2026TG003497", tracker: "", name: "Safety Trailer \u2014 GSSE 7x20 TA Combo" },
+  { unit: "VFD801", make: "AID", model: "CCP5916-350", vin: "T88A448A0002PP", tracker: "2300370162", name: "VFD801 \u2014 AID CCP5916-350" },
+  { unit: "VFD802", make: "AID", model: "CCP5916-350", vin: "T88A501A0002PP", tracker: "2300363983", name: "VFD802 \u2014 AID CCP5916-350" },
+  { unit: "VFD803", make: "AID", model: "CCP5916-350", vin: "T88A284A0002PP", tracker: "2300370164", name: "VFD803 \u2014 AID CCP5916-350" },
+  { unit: "VFD804", make: "AID", model: "CCP5916-350", vin: "T87A368A0002PP", tracker: "2300374919", name: "VFD804 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-01", make: "350kW Gen", model: "22-19-018P", vin: "1H9BF2129KM657452", tracker: "2300390224", name: "NG-350-01 \u2014 350kW Gen 22-19-018P" },
+  { unit: "VFD805", make: "AID", model: "CCP5916-350", vin: "T88A495A0002PP", tracker: "2300370539", name: "VFD805 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-02", make: "350kW Gen", model: "22-23-045", vin: "1H9BF2123RM657036", tracker: "2300393876", name: "NG-350-02 \u2014 350kW Gen 22-23-045" },
+  { unit: "VFD806", make: "AID", model: "CCP5916-350", vin: "T88A482A0002PP", tracker: "2300374303", name: "VFD806 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-03", make: "350kW Gen", model: "22-24-048", vin: "1H9BF2129RM657039", tracker: "2300395167", name: "NG-350-03 \u2014 350kW Gen 22-24-048" },
+  { unit: "VFD807", make: "AID", model: "CCP5916-350", vin: "T87A329A0002PP", tracker: "2300372343", name: "VFD807 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-04", make: "350kW Gen", model: "22019-070P", vin: "1H9BF2128KM657524", tracker: "2300394608", name: "NG-350-04 \u2014 350kW Gen 22019-070P" },
+  { unit: "VFD808", make: "AID", model: "CCP5916-350", vin: "T46A0985A001WV", tracker: "2300368685", name: "VFD808 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-05", make: "350kW Gen", model: "22019-015P", vin: "1H9BF2121JM657444", tracker: "2300394543", name: "NG-350-05 \u2014 350kW Gen 22019-015P" },
+  { unit: "VFD809", make: "AID", model: "CCP5916-350", vin: "T41HX42A0001WV", tracker: "2300369347", name: "VFD809 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-06", make: "350kW Gen", model: "22-24-049", vin: "1H9BF2127RM657038", tracker: "2300394371", name: "NG-350-06 \u2014 350kW Gen 22-24-049" },
+  { unit: "VFD810", make: "AID", model: "CCP5916-350", vin: "T24A0163A002WV", tracker: "2300371109", name: "VFD810 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-07", make: "350kW Gen", model: "22-18-036P", vin: "1H9BE2126JM657345", tracker: "2300394924", name: "NG-350-07 \u2014 350kW Gen 22-18-036P" },
+  { unit: "VFD811", make: "AID", model: "MD200-EQS", vin: "T27A008A0001UR", tracker: "2300372838", name: "VFD811 \u2014 AID MD200-EQS" },
+  { unit: "NG-350-08", make: "350kW Gen", model: "22-18-085P", vin: "1H9BF2122JM657422", tracker: "2300394368", name: "NG-350-08 \u2014 350kW Gen 22-18-085P" },
+  { unit: "VFD812", make: "AID", model: "CCP5916-350", vin: "T42A0286A002WV", tracker: "2300373730", name: "VFD812 \u2014 AID CCP5916-350" },
+  { unit: "NG-350-09", make: "350kW Gen", model: "22-18-078P", vin: "1H9BF2126JM657410", tracker: "2300391653", name: "NG-350-09 \u2014 350kW Gen 22-18-078P" },
+  { unit: "NG-350-10", make: "350kW Gen", model: "22-14-010P", vin: "1H9BF2129ES657034", tracker: "2300396628", name: "NG-350-10 \u2014 350kW Gen 22-14-010P" },
+  { unit: "NG-350-11", make: "350kW Gen", model: "22-18-068P", vin: "1H9BF212XXXXXX382", tracker: "2300399522", name: "NG-350-11 \u2014 350kW Gen 22-18-068P" },
+  { unit: "NG-350-12", make: "350kW Gen", model: "22-25-017P", vin: "1H9BF2120RM657060", tracker: "2300401110", name: "NG-350-12 \u2014 350kW Gen 22-25-017P" },
+  { unit: "PT601", make: "Parallel Trailer", model: "", vin: "1M9BU102XTN631198", tracker: "2300396928", name: "PT601 \u2014 Parallel Trailer" },
+  { unit: "PT602", make: "Parallel Trailer", model: "", vin: "1M9BU1026TN631196", tracker: "2300400493", name: "PT602 \u2014 Parallel Trailer" },
+  { unit: "PT603", make: "Parallel Trailer", model: "", vin: "1M9BU1022TN631096", tracker: "2300395297", name: "PT603 \u2014 Parallel Trailer" },
+  { unit: "PT604", make: "Parallel Trailer", model: "", vin: "1M9BU1022TN631292", tracker: "2300396948", name: "PT604 \u2014 Parallel Trailer" },
+  { unit: "PT605", make: "Parallel Trailer", model: "", vin: "1M9BU1025TN631321", tracker: "2300396896", name: "PT605 \u2014 Parallel Trailer" },
+  { unit: "VFD813", make: "AID", model: "CCP5916-350", vin: "T42A0286A001WV", tracker: "2300374304", name: "VFD813 \u2014 AID CCP5916-350" },
+  { unit: "NG-170-01", make: "170kW Gen", model: "11-17-030", vin: "1T9P42164HM737282", tracker: "2300400800", name: "NG-170-01 \u2014 170kW Gen 11-17-030" },
+  { unit: "new 200", make: "AID", model: "MD200-EQS", vin: "T4ZA0147A002GH", tracker: "2300390215", name: "new 200 \u2014 AID MD200-EQS" },
+  { unit: "NG-170-02", make: "170kW Gen", model: "11-19-163", vin: "7KNP31653LM000253", tracker: "2300400384", name: "NG-170-02 \u2014 170kW Gen 11-19-163" },
+  { unit: "VFD", make: "AID", model: "MD350-EQS", vin: "T2YA417A0001UR", tracker: "", name: "VFD \u2014 AID MD350-EQS" },
+  { unit: "NG-170-03", make: "170kW Gen", model: "11-19-040", vin: "7KNP3165XKM000622", tracker: "2300401609", name: "NG-170-03 \u2014 170kW Gen 11-19-040" },
+  { unit: "NG-170-04", make: "170kW Gen", model: "", vin: "", tracker: "", name: "NG-170-04 \u2014 170kW Gen" },
+  { unit: "NG-170-05", make: "", model: "", vin: "", tracker: "", name: "NG-170-05" },
+  { unit: "NG-25-01", make: "25kW Gen", model: "", vin: "4T91A1628SB468168", tracker: "2300395062", name: "NG-25-01 \u2014 25kW Gen" },
+  { unit: "TP401", make: "Atlas Copco", model: "Pac F44E", vin: "ITH0085881", tracker: "2300373797", name: "TP401 \u2014 Atlas Copco Pac F44E" },
+  { unit: "D-25-01", make: "25kW Diesel Gen", model: "Wacker Neuson", vin: "5XFGB0610PM003276", tracker: "2300395163", name: "D-25-01 \u2014 25kW Diesel Gen Wacker Neuson" },
+  { unit: "TP402", make: "Atlas Copco", model: "Pac F44E", vin: "ITH0085941", tracker: "2300368379", name: "TP402 \u2014 Atlas Copco Pac F44E" },
+  { unit: "D-25-02", make: "25kW Gen", model: "QAS25", vin: "AC29085", tracker: "2300394322", name: "D-25-02 \u2014 25kW Gen QAS25" },
+  { unit: "TP403", make: "Atlas Copco", model: "Pac F44E", vin: "ITH0085882", tracker: "2300368803", name: "TP403 \u2014 Atlas Copco Pac F44E" },
+  { unit: "D-25-03", make: "25kW Gen", model: "QAS25", vin: "AC28954", tracker: "2300394995", name: "D-25-03 \u2014 25kW Gen QAS25" },
+  { unit: "TP404", make: "Atlas Copco", model: "Pac F44E", vin: "ITH0086055", tracker: "2300368837", name: "TP404 \u2014 Atlas Copco Pac F44E" },
+  { unit: "TP405", make: "Atlas Copco", model: "Pac F44E", vin: "", tracker: "2300374253", name: "TP405 \u2014 Atlas Copco Pac F44E" },
+  { unit: "D-36-01", make: "36kW Diesel", model: "WhisperWatt", vin: "5SLBG1227KB026220", tracker: "2300394416", name: "D-36-01 \u2014 36kW Diesel WhisperWatt" },
+  { unit: "TP406", make: "", model: "", vin: "", tracker: "", name: "TP406" },
+  { unit: "TP407", make: "", model: "", vin: "", tracker: "", name: "TP407" },
+  { unit: "TP601", make: "Atlas Copco", model: "Pac F66E", vin: "ITH0085233", tracker: "2300369467", name: "TP601 \u2014 Atlas Copco Pac F66E" },
+  { unit: "TP602", make: "Atlas Copco", model: "Pac F66E", vin: "ITH0084927", tracker: "2300373668", name: "TP602 \u2014 Atlas Copco Pac F66E" },
+  { unit: "TP603", make: "Atlas Copco", model: "Pac F66E", vin: "ITH0084926", tracker: "2300374682", name: "TP603 \u2014 Atlas Copco Pac F66E" },
+  { unit: "TP604", make: "Atlas Copco", model: "Pac F66E", vin: "ITH0085342", tracker: "2300356012", name: "TP604 \u2014 Atlas Copco Pac F66E" },
+  { unit: "TP605", make: "Atlas Copco", model: "Pac F66E", vin: "ITH0081965", tracker: "2300362873", name: "TP605 \u2014 Atlas Copco Pac F66E" },
+  { unit: "TP801", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0089191", tracker: "2300361030", name: "TP801 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP802", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0089084", tracker: "2300370313", name: "TP802 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP803", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0087998", tracker: "2300370533", name: "TP803 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP804", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0085814", tracker: "2300373171", name: "TP804 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP805", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0088753", tracker: "2300373257", name: "TP805 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP806", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0089249", tracker: "2300373748", name: "TP806 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP807", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0112472", tracker: "2300356230", name: "TP807 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP808", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0087970", tracker: "2300373749", name: "TP808 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP809", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0089358", tracker: "2300369861", name: "TP809 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP810", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0088056", tracker: "2300374435", name: "TP810 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP811", make: "Atlas Copco", model: "Pac F88 E SS", vin: "ITH0088281", tracker: "2300362480", name: "TP811 \u2014 Atlas Copco Pac F88 E SS" },
+  { unit: "TP812", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0090127", tracker: "2300373569", name: "TP812 \u2014 Atlas Copco Pac H108E" },
+  { unit: "TP813", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0090889", tracker: "2300374444", name: "TP813 \u2014 Atlas Copco Pac H108E" },
+  { unit: "new 8x8", make: "Atlas Copco", model: "Pac F88 E SS", vin: "ITH0125840", tracker: "", name: "new 8x8 \u2014 Atlas Copco Pac F88 E SS" },
+  { unit: "new 10x8", make: "Atlas Copco", model: "Pac H108E", vin: "ITH0087539", tracker: "2300373026", name: "new 10x8 \u2014 Atlas Copco Pac H108E" },
+  { unit: "LT001", make: "Allmand", model: "Nite Lite G Series", vin: "26-001618", tracker: "2300373703", name: "LT001 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT002", make: "Allmand", model: "Nite Lite G Series", vin: "26-001718", tracker: "2300371482", name: "LT002 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT003", make: "Allmand", model: "Nite Lite G Series", vin: "26-001724", tracker: "2300370745", name: "LT003 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT004", make: "Allmand", model: "Nite Lite G Series", vin: "26-001725", tracker: "2300371922", name: "LT004 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT005", make: "Allmand", model: "Nite Lite G Series", vin: "26-001713", tracker: "2300372544", name: "LT005 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT006", make: "Allmand", model: "Nite Lite G Series", vin: "26-001625", tracker: "2300367574", name: "LT006 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT007", make: "Allmand", model: "Nite Lite G Series", vin: "26-001751", tracker: "2300374400", name: "LT007 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT008", make: "Allmand", model: "Nite Lite G Series", vin: "26-001651", tracker: "2300368314", name: "LT008 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT009", make: "Allmand", model: "Nite Lite G Series", vin: "26-001751", tracker: "2300372170", name: "LT009 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT010", make: "Allmand", model: "Nite Lite G Series", vin: "26-001746", tracker: "2300373128", name: "LT010 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT011", make: "Allmand", model: "Nite Lite G Series", vin: "26-001715", tracker: "2300368373", name: "LT011 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT012", make: "Allmand", model: "Nite Lite G Series", vin: "26-001783", tracker: "2300372214", name: "LT012 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT013", make: "Allmand", model: "Nite Lite G Series", vin: "26-001622", tracker: "2300368357", name: "LT013 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT014", make: "Allmand", model: "Nite Lite G Series", vin: "26-001628", tracker: "2300371425", name: "LT014 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT015", make: "Allmand", model: "Nite Lite G Series", vin: "26-001721", tracker: "2300366172", name: "LT015 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT016", make: "Allmand", model: "Nite Lite G Series", vin: "26-001648", tracker: "2300371357", name: "LT016 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT017", make: "Allmand", model: "Nite Lite G Series", vin: "26-001630", tracker: "2300366619", name: "LT017 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT018", make: "Allmand", model: "Nite Lite G Series", vin: "26-001621", tracker: "2300371657", name: "LT018 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT019", make: "Allmand", model: "Nite Lite G Series", vin: "26-001689", tracker: "2300373051", name: "LT019 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT020", make: "Allmand", model: "Nite Lite G Series", vin: "26-001714", tracker: "2300370565", name: "LT020 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT021", make: "Allmand", model: "Nite Lite G Series", vin: "26-001650", tracker: "2300366492", name: "LT021 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT022", make: "Allmand", model: "Nite Lite G Series", vin: "26-001690", tracker: "2300371962", name: "LT022 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT023", make: "Allmand", model: "Nite Lite G Series", vin: "26-001629", tracker: "2300364513", name: "LT023 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT024", make: "Allmand", model: "Nite Lite G Series", vin: "26-001624", tracker: "2300368362", name: "LT024 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT025", make: "Allmand", model: "Nite Lite G Series", vin: "26-001743", tracker: "2300366097", name: "LT025 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT026", make: "Allmand", model: "Nite Lite G Series", vin: "26-001753", tracker: "2300370906", name: "LT026 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT027", make: "Allmand", model: "Nite Lite G Series", vin: "26-001760", tracker: "2300372386", name: "LT027 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT028", make: "Allmand", model: "Nite Lite G Series", vin: "26-001719", tracker: "2300368534", name: "LT028 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT029", make: "Allmand", model: "Nite Lite G Series", vin: "26-001747", tracker: "2300368528", name: "LT029 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT030", make: "Allmand", model: "Nite Lite G Series", vin: "26-001720", tracker: "2300364234", name: "LT030 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT031", make: "Allmand", model: "Nite Lite G Series", vin: "26-001752", tracker: "2300356244", name: "LT031 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT032", make: "Allmand", model: "Nite Lite G Series", vin: "26-001726", tracker: "2300363892", name: "LT032 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT033", make: "Allmand", model: "Nite Lite G Series", vin: "26-001764", tracker: "2300374695", name: "LT033 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT034", make: "Allmand", model: "Nite Lite G Series", vin: "26-001749", tracker: "2300373773", name: "LT034 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT035", make: "Allmand", model: "Nite Lite G Series", vin: "26-001723", tracker: "2300373219", name: "LT035 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT036", make: "Allmand", model: "Nite Lite G Series", vin: "26-001779", tracker: "2300373438", name: "LT036 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT037", make: "Allmand", model: "Nite Lite G Series", vin: "26-001749", tracker: "2300367575", name: "LT037 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT038", make: "Allmand", model: "Nite Lite G Series", vin: "26-001647", tracker: "2300373673", name: "LT038 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT039", make: "Allmand", model: "Nite Lite G Series", vin: "26-001627", tracker: "2300369364", name: "LT039 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT040", make: "Allmand", model: "Nite Lite G Series", vin: "26-001710", tracker: "2300369426", name: "LT040 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT041", make: "Allmand", model: "Nite Lite G Series", vin: "26-001711", tracker: "2300370585", name: "LT041 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT042", make: "Allmand", model: "Nite Lite G Series", vin: "26-001623", tracker: "2300374618", name: "LT042 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT043", make: "Allmand", model: "Nite Lite G Series", vin: "26-001649", tracker: "2300374319", name: "LT043 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT044", make: "Allmand", model: "Nite Lite G Series", vin: "26-001712", tracker: "2300368838", name: "LT044 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT045", make: "Allmand", model: "Nite Lite G Series", vin: "26-001722", tracker: "2300374330", name: "LT045 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT046", make: "Allmand", model: "Nite Lite G Series", vin: "26-001717", tracker: "2300365989", name: "LT046 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT047", make: "Allmand", model: "Nite Lite G Series", vin: "26-001626", tracker: "2300373493", name: "LT047 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT048", make: "Allmand", model: "Nite Lite G Series", vin: "26-001716", tracker: "2300356704", name: "LT048 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT049", make: "Allmand", model: "Nite Lite G Series", vin: "26-001744", tracker: "2300374421", name: "LT049 \u2014 Allmand Nite Lite G Series" },
+  { unit: "LT050", make: "Allmand", model: "Nite Lite G Series", vin: "26-001631", tracker: "2300353289", name: "LT050 \u2014 Allmand Nite Lite G Series" },
+  { unit: "001", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "001 \u2014 Electric Horsepower CREH-118" },
+  { unit: "002", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "002 \u2014 Electric Horsepower CREH-118" },
+  { unit: "003", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "003 \u2014 Electric Horsepower CREH-118" },
+  { unit: "004", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "004 \u2014 Electric Horsepower CREH-118" },
+  { unit: "005", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "005 \u2014 Electric Horsepower CREH-118" },
+  { unit: "006", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "006 \u2014 Electric Horsepower CREH-118" },
+  { unit: "007", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "007 \u2014 Electric Horsepower CREH-118" },
+  { unit: "008", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "008 \u2014 Electric Horsepower CREH-118" },
+  { unit: "009", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "009 \u2014 Electric Horsepower CREH-118" },
+  { unit: "010", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "010 \u2014 Electric Horsepower CREH-118" },
+  { unit: "011", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "011 \u2014 Electric Horsepower CREH-118" },
+  { unit: "012", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "012 \u2014 Electric Horsepower CREH-118" },
+  { unit: "013", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "013 \u2014 Electric Horsepower CREH-118" },
+  { unit: "014", make: "Electric Horsepower", model: "CREH-118", vin: "", tracker: "", name: "014 \u2014 Electric Horsepower CREH-118" },
+  { unit: "015", make: "Electric Horsepower", model: "CREH-119", vin: "", tracker: "", name: "015 \u2014 Electric Horsepower CREH-119" },
+  { unit: "016", make: "Electric Horsepower", model: "CREH-120", vin: "", tracker: "", name: "016 \u2014 Electric Horsepower CREH-120" },
+  { unit: "017", make: "Electric Horsepower", model: "REH-110KW-DV-GP", vin: "", tracker: "", name: "017 \u2014 Electric Horsepower REH-110KW-DV-GP" },
+  { unit: "018", make: "Electric Horsepower", model: "REH- 150-DV", vin: "", tracker: "", name: "018 \u2014 Electric Horsepower REH- 150-DV" },
+  { unit: "019", make: "Electric Horsepower", model: "CREH-10KW-63 KW", vin: "", tracker: "", name: "019 \u2014 Electric Horsepower CREH-10KW-63 KW" },
+  { unit: "020", make: "Electric Horsepower", model: "CREH-10 to 53", vin: "", tracker: "", name: "020 \u2014 Electric Horsepower CREH-10 to 53" },
+  { unit: "021", make: "", model: "", vin: "", tracker: "", name: "021" },
+  { unit: "022", make: "", model: "", vin: "", tracker: "", name: "022" },
+  { unit: "023", make: "", model: "", vin: "", tracker: "", name: "023" },
+  { unit: "024", make: "", model: "", vin: "", tracker: "", name: "024" },
+  { unit: "025", make: "", model: "", vin: "", tracker: "", name: "025" },
+  { unit: "026", make: "", model: "", vin: "", tracker: "", name: "026" },
+  { unit: "027", make: "", model: "", vin: "", tracker: "", name: "027" },
+  { unit: "028", make: "", model: "", vin: "", tracker: "", name: "028" },
+  { unit: "029", make: "", model: "", vin: "", tracker: "", name: "029" },
+  { unit: "030", make: "", model: "", vin: "", tracker: "", name: "030" },
+  { unit: "031", make: "", model: "", vin: "", tracker: "", name: "031" },
+  { unit: "032", make: "", model: "", vin: "", tracker: "", name: "032" },
+  { unit: "033", make: "", model: "", vin: "", tracker: "", name: "033" },
+  { unit: "034", make: "", model: "", vin: "", tracker: "", name: "034" },
+  { unit: "035", make: "", model: "", vin: "", tracker: "", name: "035" },
+  { unit: "036", make: "", model: "", vin: "", tracker: "", name: "036" },
+  { unit: "037", make: "", model: "", vin: "", tracker: "", name: "037" },
+  { unit: "038", make: "", model: "", vin: "", tracker: "", name: "038" },
+  { unit: "039", make: "", model: "", vin: "", tracker: "", name: "039" },
+  { unit: "040", make: "", model: "", vin: "", tracker: "", name: "040" },
+  { unit: "041", make: "", model: "", vin: "", tracker: "", name: "041" },
+  { unit: "042", make: "", model: "", vin: "", tracker: "", name: "042" },
+  { unit: "043", make: "", model: "", vin: "", tracker: "", name: "043" },
+  { unit: "044", make: "", model: "", vin: "", tracker: "", name: "044" },
+  { unit: "045", make: "", model: "", vin: "", tracker: "", name: "045" },
+  { unit: "046", make: "", model: "", vin: "", tracker: "", name: "046" },
+  { unit: "047", make: "", model: "", vin: "", tracker: "", name: "047" },
+  { unit: "048", make: "", model: "", vin: "", tracker: "", name: "048" },
+  { unit: "049", make: "", model: "", vin: "", tracker: "", name: "049" },
+  { unit: "050", make: "", model: "", vin: "", tracker: "", name: "050" },
+  { unit: "051", make: "", model: "", vin: "", tracker: "", name: "051" },
+  { unit: "052", make: "", model: "", vin: "", tracker: "", name: "052" },
+  { unit: "053", make: "", model: "", vin: "", tracker: "", name: "053" },
+  { unit: "054", make: "", model: "", vin: "", tracker: "", name: "054" },
+  { unit: "055", make: "", model: "", vin: "", tracker: "", name: "055" },
+  { unit: "056", make: "", model: "", vin: "", tracker: "", name: "056" },
+  { unit: "057", make: "", model: "", vin: "", tracker: "", name: "057" },
+  { unit: "058", make: "", model: "", vin: "", tracker: "", name: "058" },
+  { unit: "059", make: "", model: "", vin: "", tracker: "", name: "059" },
+  { unit: "060", make: "", model: "", vin: "", tracker: "", name: "060" },
+  { unit: "DFP01", make: "Filter Technology", model: "22-30-4F-3-150-CS-BS-PB-DP", vin: "", tracker: "", name: "DFP01 \u2014 Filter Technology 22-30-4F-3-150-CS-BS-PB-DP" },
+  { unit: "DFP02", make: "Filter Technology", model: "22-30-4F-3-150-CS-BS-PB-DP", vin: "", tracker: "", name: "DFP02 \u2014 Filter Technology 22-30-4F-3-150-CS-BS-PB-DP" },
+  { unit: "DFP03", make: "Filter Technology", model: "22-30-4F-3-150-CS-BS-PB-DP", vin: "", tracker: "", name: "DFP03 \u2014 Filter Technology 22-30-4F-3-150-CS-BS-PB-DP" },
+  { unit: "DFP04", make: "Filter Technology", model: "22-30-4F-3-150-CS-BS-PB-DP", vin: "", tracker: "", name: "DFP04 \u2014 Filter Technology 22-30-4F-3-150-CS-BS-PB-DP" },
+  { unit: "SFP01", make: "Filter Technology", model: "22-30-4F-3-150-CS-BS-PB-DP", vin: "", tracker: "", name: "SFP01 \u2014 Filter Technology 22-30-4F-3-150-CS-BS-PB-DP" },
+  { unit: "SFP02", make: "Filter Technology", model: "22-30-4F-3-150-CS-BS-PB-DP", vin: "", tracker: "", name: "SFP02 \u2014 Filter Technology 22-30-4F-3-150-CS-BS-PB-DP" },
+];
