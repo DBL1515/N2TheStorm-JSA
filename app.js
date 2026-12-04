@@ -160,6 +160,13 @@ function setupEventListeners() {
   document.getElementById('equipmentModal').onclick = (e) => {
     if (e.target.id === 'equipmentModal') closeEquipmentModal();
   };
+  document.getElementById('closeModalBtn').onclick = closeEquipmentModal;
+  const assetSearch = document.getElementById('assetSearch');
+  if (assetSearch) assetSearch.oninput = () => renderAssetTrackerLibrary(assetSearch.value);
+  const loadSearch = document.getElementById('loadItemSearch');
+  if (loadSearch) loadSearch.oninput = () => renderSavedLoadItems(loadSearch.value);
+  const trailerSearch = document.getElementById('trailerSearch');
+  if (trailerSearch) trailerSearch.oninput = () => renderSavedTrailers(trailerSearch.value);
   const bulkBtn = document.getElementById('saveBulkIdsBtn');
   if (bulkBtn) bulkBtn.onclick = saveBulkIds;
   renderEquipmentLibrary();
@@ -974,24 +981,31 @@ function seedAssetTracker() {
   const existing = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
   const existingUnits = new Set(existing.map(e => e.unit));
   const toAdd = ASSET_TRACKER_EQUIPMENT.filter(e => !existingUnits.has(e.unit));
-  if (toAdd.length) {
-    localStorage.setItem(ASSET_KEY, JSON.stringify([...existing, ...toAdd]));
-  }
+  let all = [...existing, ...toAdd];
+  // Apply PAC 108E specs to TP units starting with 8
+  const pac108 = { weight: '7350', length: '10', width: '6', height: '5.5', notes: '350 HP electric boost pump. Max flow 6,400 USgpm, max head 360 ft. 10" suction / 8" discharge. Dry weight ~7,350 lbs. Dimensions approx. 10 ft L × 6 ft W × 5.5 ft H.' };
+  all.forEach(eq => {
+    if (/^TP8/i.test(eq.unit || '')) Object.assign(eq, pac108);
+  });
+  localStorage.setItem(ASSET_KEY, JSON.stringify(all));
 }
 
-function renderAssetTrackerLibrary() {
+function renderAssetTrackerLibrary(filter = '') {
   const container = document.getElementById('assetTrackerLibrary');
   if (!container) return;
-  const all = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  let all = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
   if (!all.length) { container.innerHTML = '<p>No asset tracker equipment loaded.</p>'; return; }
   all.sort((a, b) => (a.unit || '').localeCompare(b.unit || ''));
-  container.innerHTML = all.map((eq, i) => `
+  if (filter) {
+    const f = filter.toLowerCase();
+    all = all.filter(eq => (eq.unit + ' ' + (eq.make || '') + ' ' + (eq.model || '')).toLowerCase().includes(f));
+  }
+  container.innerHTML = all.map(eq => `
     <div class="jsa-card" data-asset-unit="${escapeHtml(eq.unit)}" style="cursor:pointer;">
       <strong>${escapeHtml(eq.unit)}</strong> — ${escapeHtml(eq.make || '')} ${escapeHtml(eq.model || '')}<br>
       <span class="meta">VIN: ${escapeHtml(eq.vin || '—')} • Tracker: ${escapeHtml(eq.tracker || '—')}</span>
     </div>
-  `).join('');
-  // Use event delegation so clicks always work
+  `).join('') || '<p>No matches.</p>';
   container.onclick = (e) => {
     const card = e.target.closest('[data-asset-unit]');
     if (card) showAssetDetail(card.dataset.assetUnit);
@@ -1244,18 +1258,42 @@ function saveTrailerSpec() {
   alert('Trailer specs saved.');
 }
 
-function renderSavedLoadItems() {
+function renderSavedLoadItems(filter = '') {
   const select = document.getElementById('savedLoadItemSelect');
   if (!select) return;
   const items = JSON.parse(localStorage.getItem('n2thestorm_load_items') || '[]');
   const assets = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
-  const all = [
+  let all = [
     ...items.map(it => ({ name: it.name, _src: 'item' })),
     ...assets.map(a => ({ name: a.name || a.unit, _src: 'asset', unit: a.unit }))
   ];
+  all.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  if (filter) {
+    const f = filter.toLowerCase();
+    all = all.filter(it => (it.name || '').toLowerCase().includes(f));
+  }
   select.innerHTML = '<option value="">— Select a saved load item or equipment —</option>' +
     all.map((it, i) => `<option value="${i}">${escapeHtml(it.name)}</option>`).join('');
   window._journeyLoadList = all;
+}
+
+function renderSavedTrailers(filter = '') {
+  const select = document.getElementById('savedTrailerSelect');
+  if (!select) return;
+  const trailers = JSON.parse(localStorage.getItem('n2thestorm_trailer_specs') || '[]');
+  const assets = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
+  let all = [
+    ...trailers.map(t => ({ name: t.name, _src: 'trailer' })),
+    ...assets.map(a => ({ name: a.name || a.unit, _src: 'asset', unit: a.unit }))
+  ];
+  all.sort((a, b) => (a.name || '').localeCompare(b.name || ''));
+  if (filter) {
+    const f = filter.toLowerCase();
+    all = all.filter(t => (t.name || '').toLowerCase().includes(f));
+  }
+  select.innerHTML = '<option value="">— Select a saved trailer or equipment —</option>' +
+    all.map((t, i) => `<option value="${i}">${escapeHtml(t.name)}</option>`).join('');
+  window._journeyTrailerList = all;
 }
 
 function addSavedLoadItem() {
@@ -1275,20 +1313,6 @@ function addSavedLoadItem() {
   });
   renderTrailerItems();
   select.value = '';
-}
-
-function renderSavedTrailers() {
-  const select = document.getElementById('savedTrailerSelect');
-  if (!select) return;
-  const trailers = JSON.parse(localStorage.getItem('n2thestorm_trailer_specs') || '[]');
-  const assets = JSON.parse(localStorage.getItem(ASSET_KEY) || '[]');
-  const all = [
-    ...trailers.map(t => ({ name: t.name, _src: 'trailer' })),
-    ...assets.map(a => ({ name: a.name || a.unit, _src: 'asset', unit: a.unit }))
-  ];
-  select.innerHTML = '<option value="">— Select a saved trailer or equipment —</option>' +
-    all.map((t, i) => `<option value="${i}">${escapeHtml(t.name)}</option>`).join('');
-  window._journeyTrailerList = all;
 }
 
 function loadSavedTrailer() {

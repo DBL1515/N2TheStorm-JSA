@@ -271,6 +271,7 @@
           <h3>Trailer Load Planning</h3>
           <div class="field">
             <label>Saved Trailers</label>
+            <input type="text" id="trailerSearch" placeholder="Search trailers..." style="margin-bottom:0.4rem;">
             <select id="savedTrailerSelect">
               <option value="">— Select a saved trailer or enter new —</option>
             </select>
@@ -292,6 +293,7 @@
           <h4 style="margin:1rem 0 0.5rem;">Load Items</h4>
           <div class="field">
             <label>Add from Saved Load Items</label>
+            <input type="text" id="loadItemSearch" placeholder="Search load items..." style="margin-bottom:0.4rem;">
             <select id="savedLoadItemSelect">
               <option value="">— Select a saved load item —</option>
             </select>
@@ -494,6 +496,7 @@
       <div class="form-section">
         <h3>Asset Tracker Equipment</h3>
         <p class="small-note">Imported from your asset tracker. Tap any unit to view or edit its details.</p>
+        <div class="field"><input type="text" id="assetSearch" placeholder="Search equipment by unit, make, or model..."></div>
         <div id="assetTrackerLibrary"></div>
       </div>
         <p class="small-note">Update unit, serial, and plate numbers for multiple items at once.</p>
